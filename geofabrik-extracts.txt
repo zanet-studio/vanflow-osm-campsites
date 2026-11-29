@@ -1,0 +1,38 @@
+# ISO 3166-1 country -> Geofabrik extract (https://download.geofabrik.de/<path>-latest.osm.pbf)
+# One line per country of DEFAULT_OSM_IMPORT_COUNTRIES (a test checks it). An extract can hold a
+# neighbour's objects near the border: the backend keeps the first country that imports an id.
+FR europe/france
+BE europe/belgium
+LU europe/luxembourg
+DE europe/germany
+CH europe/switzerland
+IT europe/italy
+ES europe/spain
+AD europe/andorra
+PT europe/portugal
+NL europe/netherlands
+GB europe/united-kingdom
+IE europe/ireland-and-northern-ireland
+AT europe/austria
+LI europe/liechtenstein
+DK europe/denmark
+NO europe/norway
+SE europe/sweden
+FI europe/finland
+IS europe/iceland
+PL europe/poland
+CZ europe/czech-republic
+SK europe/slovakia
+HU europe/hungary
+SI europe/slovenia
+HR europe/croatia
+BA europe/bosnia-herzegovina
+RS europe/serbia
+ME europe/montenegro
+MK europe/macedonia
+AL europe/albania
+GR europe/greece
+BG europe/bulgaria
+RO europe/romania
+MD europe/moldova
+LT europe/lithuania
