@@ -41,6 +41,10 @@ Where the local copy has no campsite, and only when the fallback is switched on 
 
 around a position rounded to 2 decimals; the result goes through the same rules (5) and is cached for 24 hours at most.
 
+## About this repository
+
+This repository is **published automatically** from VanFlow's own (private) repository, where these scripts are run and tested against the backend that imports their files: every change there is copied here, and nothing is edited here by hand. Issues are welcome; pull requests cannot be merged here.
+
 ## Attribution
 
 Data © OpenStreetMap contributors, available under the Open Database License: https://www.openstreetmap.org/copyright.
