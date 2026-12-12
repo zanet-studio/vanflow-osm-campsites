@@ -6,7 +6,9 @@
 #   export.sh <OUT_DIR> [CC ...]      e.g.  export.sh /srv/osm FR BE   (no country: all of geofabrik-extracts.txt)
 #
 # Per country it writes OUT_DIR/<CC>.ndjson then OUT_DIR/<CC>.json (the manifest: size, SHA-256, count, date),
-# both atomically; a failed country leaves its previous files untouched. Publish OUT_DIR to the place the
+# both atomically; a failed country leaves its previous files untouched. The same pass over the extract also writes the
+# named mountain passes (#683, `n/mountain_pass=yes`): OUT_DIR/passes/<CC>.geojson and its manifest <CC>.json, merged for the
+# map by scripts/tiles-passes.sh (a country with no named pass writes nothing there). Publish OUT_DIR to the place the
 # backend's OSM_IMPORT_SOURCE points at (rsync / scp to a directory, or upload to a bucket served over https):
 # leave the hidden .work / .lock out and put the manifests last, e.g. `rsync -a --exclude='.*' --delay-updates OUT_DIR/ host:/srv/osm/`
 # (a manifest read before its data is refused by the checksum and the next 6-hourly run picks it up anyway).
@@ -44,6 +46,7 @@ extract_of() { awk -v cc="$1" '$1 == cc { print $2 }' "$here/geofabrik-extracts.
 if [ "$#" -gt 0 ]; then countries=("$@"); else mapfile -t countries < <(awk '!/^#/ && NF { print $1 }' "$here/geofabrik-extracts.txt"); fi
 
 failed=()
+passes_failed=()
 first=1
 for cc in "${countries[@]}"; do
   if ! [[ "$cc" =~ ^[A-Z]{2}$ ]]; then echo "invalid country code: $cc" >&2; failed+=("$cc"); continue; fi
@@ -56,10 +59,14 @@ for cc in "${countries[@]}"; do
   echo "$cc: downloading $path"
   if curl -fsSL --retry 3 --retry-delay 30 -o "$pbf.part" "$base/$path-latest.osm.pbf" \
     && mv "$pbf.part" "$pbf" \
-    && osmium tags-filter --overwrite -o "$filtered" "$pbf" nwr/tourism=camp_site nwr/tourism=caravan_site \
+    && osmium tags-filter --overwrite -o "$filtered" "$pbf" nwr/tourism=camp_site nwr/tourism=caravan_site n/mountain_pass=yes \
     && osmium export --overwrite -f geojsonseq --add-unique-id=type_id -o "$seq" "$filtered" \
     && node "$here/to-ndjson.mjs" "$cc" "$out" < "$seq"; then
-    :
+    # the passes are a side product of the same extract: their failure never undoes nor hides the campsites just written
+    if ! node "$here/to-passes.mjs" "$cc" "$out" < "$seq"; then
+      echo "$cc: passes failed, campsites written (the previous passes files are kept)" >&2
+      passes_failed+=("$cc")
+    fi
   else
     echo "$cc: export failed, previous files kept" >&2
     failed+=("$cc")
@@ -68,4 +75,6 @@ for cc in "${countries[@]}"; do
   [ "${KEEP_PBF:-0}" = 1 ] || rm -f "$pbf"
 done
 
-if [ "${#failed[@]}" -gt 0 ]; then echo "failed: ${failed[*]}" >&2; exit 1; fi
+if [ "${#passes_failed[@]}" -gt 0 ]; then echo "passes failed (campsites written): ${passes_failed[*]}" >&2; fi
+if [ "${#failed[@]}" -gt 0 ]; then echo "failed: ${failed[*]}" >&2; fi
+if [ "${#failed[@]}" -gt 0 ] || [ "${#passes_failed[@]}" -gt 0 ]; then exit 1; fi
