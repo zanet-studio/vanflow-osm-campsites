@@ -16,7 +16,9 @@
 #
 # Environment: WORK_DIR (scratch space, default OUT_DIR/.work: on a real disk, NOT a tmpfs such as /tmp on many systems,
 # which is RAM and fills up with the France extract, 4.8 GB), GEOFABRIK_BASE (default https://download.geofabrik.de),
-# PAUSE_SECONDS (between two downloads, default 30: Geofabrik asks to be used gently), KEEP_PBF=1 (keep the extracts).
+# PAUSE_SECONDS (between two downloads, default 30: Geofabrik asks to be used gently), KEEP_PBF=1 (keep the extracts),
+# DOWNLOAD_ATTEMPTS (default 5) and DOWNLOAD_RETRY_DELAY (seconds, default 30): a download cut halfway (curl 56, unexpected
+# EOF, seen after 33 minutes on Austria) is resumed from the same file, not started again.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +27,10 @@ shift || true
 base="${GEOFABRIK_BASE:-https://download.geofabrik.de}"
 pause="${PAUSE_SECONDS:-30}"
 work="${WORK_DIR:-$out/.work}"
+attempts="${DOWNLOAD_ATTEMPTS:-5}"
+retry_delay="${DOWNLOAD_RETRY_DELAY:-30}"
+[[ "$attempts" =~ ^[1-9][0-9]*$ ]] || { echo "DOWNLOAD_ATTEMPTS must be a positive whole number" >&2; exit 1; }
+[[ "$retry_delay" =~ ^[0-9]+$ ]] || { echo "DOWNLOAD_RETRY_DELAY must be a number of seconds" >&2; exit 1; }
 
 for tool in curl osmium node flock; do
   command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 1; }
@@ -45,6 +51,23 @@ extract_of() { awk -v cc="$1" '$1 == cc { print $2 }' "$here/geofabrik-extracts.
 
 if [ "$#" -gt 0 ]; then countries=("$@"); else mapfile -t countries < <(awk '!/^#/ && NF { print $1 }' "$here/geofabrik-extracts.txt"); fi
 
+# Downloads one extract to $2, resuming a cut transfer (-C -: Geofabrik serves byte ranges) up to $attempts times. curl's own
+# --retry is not used: it restarts the file from zero. A leftover of another run is another version of the extract, never
+# resumed: it is removed first. A "latest" file replaced while we resume does not match the bytes already written, and
+# osmium refuses it: the country fails, loudly, and keeps its previous files.
+download() {
+  local url="$1" dest="$2" attempt
+  rm -f "$dest"
+  for ((attempt = 1; attempt <= attempts; attempt++)); do
+    curl -fsSL -C - -o "$dest" "$url" && return 0
+    if [ "$attempt" -lt "$attempts" ]; then
+      echo "${cc:-?}: download interrupted, attempt $attempt of $attempts, resuming in ${retry_delay}s" >&2
+      sleep "$retry_delay"
+    fi
+  done
+  return 1
+}
+
 failed=()
 passes_failed=()
 first=1
@@ -57,7 +80,7 @@ for cc in "${countries[@]}"; do
 
   pbf="$work/$cc.osm.pbf"; filtered="$work/$cc.camp.osm.pbf"; seq="$work/$cc.geojsonseq"
   echo "$cc: downloading $path"
-  if curl -fsSL --retry 3 --retry-delay 30 -o "$pbf.part" "$base/$path-latest.osm.pbf" \
+  if download "$base/$path-latest.osm.pbf" "$pbf.part" \
     && mv "$pbf.part" "$pbf" \
     && osmium tags-filter --overwrite -o "$filtered" "$pbf" nwr/tourism=camp_site nwr/tourism=caravan_site n/mountain_pass=yes \
     && osmium export --overwrite -f geojsonseq --add-unique-id=type_id -o "$seq" "$filtered" \
